@@ -1,14 +1,12 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import type { Alarm, AlarmType, Incident } from "../src/types";
-import { groupAlarms } from "../src/data";
 import { RETRY_TIMEOUT } from "../src/config";
-import { alarmTitle, formatAge, formatClock } from "../src/format";
-import { SessionBar } from "../src/SessionBar";
-import { CameraPanel } from "../src/CameraPanel";
-import { AlarmPopups } from "../src/AlarmPopups";
-import { ChartTooltip } from "../src/Charts";
-import { Modal } from "../src/Modal";
+import { alarmTitle, formatAge, formatClock, groupAlarms } from "../src/utils";
+import { SessionBar } from "../src/components/SessionBar";
+import { Camera } from "../src/components/SessionView";
+import { AlarmPopups } from "../src/components/Alarms";
+import { ChartTooltip } from "../src/components/Charts";
 import { cameraImage, jan, row, START } from "./fixtures";
 
 function alarm(id: number, incidentId: number, alarmType: AlarmType = "FALL"): Alarm {
@@ -17,13 +15,13 @@ function alarm(id: number, incidentId: number, alarmType: AlarmType = "FALL"): A
 
 function sessionBar(incident: Incident, online: boolean, connecting: boolean) {
   const handlers = { onEnd: () => {}, onDelete: () => {}, onRename: () => {}, onClose: () => {} };
-  const state = { online, connecting, now: START + 25000, busy: false };
+  const state = { online, connecting, now: START + 25000 };
   return <SessionBar incident={incident} latest={row(0, null)} {...state} {...handlers} />;
 }
 
-function cameraPanel(path: string, live: boolean) {
+function camera(path: string, live: boolean) {
   const handlers = { onSeek: () => {}, onPause: () => {}, onPlay: () => {} };
-  return <CameraPanel path={path} message="Brak obrazu z kamery" live={live} paused={false} max={10} delay={0} label="" {...handlers} />;
+  return <Camera path={path} message="Brak obrazu z kamery" live={live} paused={false} max={10} delay={0} label="" {...handlers} />;
 }
 
 function popups(alarms: Alarm[]) {
@@ -31,37 +29,25 @@ function popups(alarms: Alarm[]) {
 }
 
 function popupTitles() {
-  const titles = [];
-
-  for (const popup of screen.getAllByRole("alert")) {
-    titles.push(popup.children[0].textContent);
-  }
-
-  return titles;
-}
-
-function modal(title: string, onClose: () => void) {
-  return (
-    <Modal title={title} onClose={onClose}>
-      <p>{title}</p>
-    </Modal>
-  );
+  return screen.getAllByRole("alert").map(popup => popup.children[0].textContent);
 }
 
 it("łączy alarmy tego samego typu i strażaka", () => {
-  const groups = groupAlarms([alarm(1, 1), alarm(2, 1), alarm(3, 2), alarm(4, 1, "SOS")], [jan]);
+  const newest = { ...alarm(4, 1), triggeredAt: "2026-09-21T10:05:00Z" };
+  const groups = groupAlarms([newest, alarm(3, 1, "SOS"), alarm(2, 2), alarm(1, 1)], [jan]);
 
   expect(groups).toHaveLength(3);
-  expect(groups[0].alarmType).toBe("SOS");
-  expect(groups[1].incidentId).toBe(2);
-  expect(groups[2].ids).toEqual([1, 2]);
-  expect(alarmTitle(groups[2])).toBe("Upadek ×2");
-  expect(groups[2].name).toBe("Jan Kowalski");
-  expect(groups[1].name).toBe("Sesja 2");
+  expect(groups[0].triggeredAt).toBe(newest.triggeredAt);
+  expect(groups[1].alarmType).toBe("SOS");
+  expect(groups[2].incidentId).toBe(2);
+  expect(groups[0].ids).toEqual([4, 1]);
+  expect(alarmTitle(groups[0])).toBe("Upadek ×2");
+  expect(groups[0].name).toBe("Jan Kowalski");
+  expect(groups[2].name).toBe("Sesja 2");
 });
 
 it("alarmy SOS i gazu mają czytelne nazwy", () => {
-  const groups = groupAlarms([alarm(1, 1, "SOS"), alarm(2, 1, "HIGH_GAS")], []);
+  const groups = groupAlarms([alarm(2, 1, "HIGH_GAS"), alarm(1, 1, "SOS")], []);
 
   expect(alarmTitle(groups[1])).toBe("SOS");
   expect(alarmTitle(groups[0])).toBe("Wysoki poziom gazów");
@@ -94,63 +80,33 @@ it("pokazuje, jak dawno przyszedł ostatni pomiar", () => {
   expect(screen.queryByText(/^Ruch/)).toBeNull();
 });
 
-it("Esc zamyka tylko okno na wierzchu", () => {
-  const lower = vi.fn();
-  const upper = vi.fn();
-  render(
-    <>
-      {modal("Dolne", lower)}
-      {modal("Górne", upper)}
-    </>
-  );
-
-  fireEvent.keyDown(document.body, { key: "Escape" });
-
-  expect(upper).toHaveBeenCalledTimes(1);
-  expect(lower).not.toHaveBeenCalled();
-});
-
-it("odświeżenie okna nie odpina nasłuchu Esc, a Esc woła aktualne zamknięcie", () => {
-  const removeListener = vi.spyOn(document, "removeEventListener");
-  const first = vi.fn();
-  const second = vi.fn();
-  const view = render(modal("Okno", first));
-
-  view.rerender(modal("Okno", second));
-  fireEvent.keyDown(document.body, { key: "Escape" });
-
-  expect(removeListener).not.toHaveBeenCalledWith("keydown", expect.anything());
-  expect(first).not.toHaveBeenCalled();
-  expect(second).toHaveBeenCalledTimes(1);
-});
-
 it("po błędzie obrazu kamera na żywo łączy się ponownie, a nagranie czeka na przewinięcie", () => {
   vi.useFakeTimers();
-  const view = render(cameraPanel("/api/incidents/1/live", true));
+  const view = render(camera("/api/incidents/1/live", true));
 
   fireEvent.error(cameraImage());
   expect(screen.getByText("Brak obrazu z kamery")).toBeTruthy();
   act(() => vi.advanceTimersByTime(RETRY_TIMEOUT));
   expect(cameraImage()).toBeTruthy();
 
-  view.rerender(cameraPanel("/api/incidents/1/recording", false));
+  view.rerender(camera("/api/incidents/1/recording", false));
   fireEvent.error(cameraImage());
   act(() => vi.advanceTimersByTime(RETRY_TIMEOUT));
   expect(screen.getByText("Brak obrazu z kamery")).toBeTruthy();
 });
 
-it("okienka alarmów trzymają kolejność listy, a zamykane zostają do końca animacji", () => {
-  const view = render(popups([alarm(1, 1, "SOS")]));
+it("okienka alarmów trzymają kolejność listy, pomijają alarmy sprzed otwarcia strony i znikają razem z alarmem", () => {
+  const view = render(popups([alarm(2, 1, "FALL"), alarm(1, 1, "SOS")]));
+  expect(popupTitles()).toEqual(["SOS"]);
 
-  view.rerender(popups([alarm(1, 1, "SOS"), alarm(2, 1, "NO_MOTION")]));
+  view.rerender(popups([alarm(3, 1, "NO_MOTION"), alarm(2, 1, "FALL"), alarm(1, 1, "SOS")]));
   expect(popupTitles()).toEqual(["Brak ruchu", "SOS"]);
 
-  view.rerender(popups([alarm(2, 1, "NO_MOTION"), alarm(3, 1, "SOS")]));
-  expect(popupTitles()).toEqual(["SOS", "Brak ruchu"]);
+  view.rerender(popups([alarm(5, 1, "FALL"), alarm(4, 1, "SOS"), alarm(3, 1, "NO_MOTION"), alarm(2, 1, "FALL")]));
+  expect(popupTitles()).toEqual(["Upadek ×2", "SOS", "Brak ruchu"]);
 
-  view.rerender(popups([alarm(3, 1, "SOS")]));
-  expect(popupTitles()).toEqual(["SOS", "Brak ruchu"]);
-  expect(screen.getAllByRole("alert")[1].closest(".closing")).not.toBeNull();
+  view.rerender(popups([alarm(4, 1, "SOS")]));
+  expect(popupTitles()).toEqual(["SOS"]);
 });
 
 it("dymek wykresu pokazuje czas i wartość z jednostką czujnika", () => {

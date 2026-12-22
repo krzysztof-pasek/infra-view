@@ -1,28 +1,21 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import type { Alarm, AlarmGroup, Incident, Telemetry, Threshold } from "./types";
-import { api, errorMessage } from "./api";
-import { findIncident, groupAlarms, lastItem } from "./data";
+import { api } from "./api";
 import { alarmLabels, ONLINE_TIMEOUT } from "./config";
+import { groupAlarms } from "./utils";
 import { usePolling } from "./usePolling";
-import { SessionBar } from "./SessionBar";
-import { SessionList } from "./SessionList";
-import { AlarmList } from "./AlarmList";
-import { AlarmPopups } from "./AlarmPopups";
-import { SessionView } from "./SessionView";
-import { ArchiveDialog } from "./ArchiveDialog";
-import { ThresholdsDialog } from "./ThresholdsDialog";
-import { RenameDialog } from "./RenameDialog";
-import { ThemeToggle } from "./ThemeToggle";
-import { Toast } from "./Toast";
-import { Confirm } from "./Confirm";
-import { Waiting } from "./Waiting";
-import { Appear } from "./Appear";
+import { AlarmList, AlarmPopups } from "./components/Alarms";
+import { ArchiveDialog, RenameDialog, ThresholdsDialog } from "./components/Dialogs";
+import { Confirm, Waiting } from "./components/Modal";
+import { SessionBar } from "./components/SessionBar";
+import { SessionList } from "./components/SessionList";
+import { SessionView } from "./components/SessionView";
+import { ThemeToggle } from "./components/ThemeToggle";
 
 const SESSIONS_INTERVAL = 5000;
 const ALARMS_INTERVAL = 2000;
-const THRESHOLDS_INTERVAL = 30000;
 const LIVE_INTERVAL = 1000;
-const ENDED_INTERVAL = 30000;
+const SLOW_INTERVAL = 30000;
 
 type Confirmation = {
   title: string;
@@ -32,106 +25,57 @@ type Confirmation = {
 };
 
 export function App() {
-  const sessions = usePolling<Incident[]>("/incidents", SESSIONS_INTERVAL);
-  const alarms = usePolling<Alarm[]>("/alarms/active", ALARMS_INTERVAL);
-  const thresholds = usePolling<Threshold[]>("/alarm-thresholds", THRESHOLDS_INTERVAL);
+  const [version, setVersion] = useState(0);
+  const sessions = usePolling<Incident[]>("/incidents", SESSIONS_INTERVAL, version);
+  const alarms = usePolling<Alarm[]>("/alarms/active", ALARMS_INTERVAL, version);
+  const thresholds = usePolling<Threshold[]>("/alarm-thresholds", SLOW_INTERVAL, version);
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [selectedAt, setSelectedAt] = useState(0);
-  const [renamedId, setRenamedId] = useState<number | null>(null);
-  const [dialogName, setDialogName] = useState("");
-  const [dismissed, setDismissed] = useState<number[] | null>(null);
+  const [dialog, setDialog] = useState("");
+  const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
+  const [dismissed, setDismissed] = useState<number[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
-  const [now, setNow] = useState(Date.now);
-  const openCount = useRef(0);
+  const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000);
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, []);
 
-  let incidents: Incident[] = [];
-
-  if (sessions.data !== null) {
-    incidents = sessions.data;
-  }
-
-  const selectedIncident = findIncident(incidents, selectedId);
-  const renamedIncident = findIncident(incidents, renamedId);
-  let telemetryPath = null;
-  let telemetryInterval = LIVE_INTERVAL;
-  let historyPath = null;
-
-  if (selectedIncident !== null) {
-    telemetryPath = `/telemetry/incident/${selectedIncident.id}`;
-  }
-
-  if (selectedIncident !== null && selectedIncident.status !== "IN_PROGRESS") {
-    telemetryInterval = ENDED_INTERVAL;
-    historyPath = `${telemetryPath}?from=${selectedIncident.startedAt}`;
-  }
-
-  const telemetry = usePolling<Telemetry[]>(telemetryPath, telemetryInterval);
-  const history = usePolling<Telemetry[]>(historyPath, ENDED_INTERVAL);
-  let rows: Telemetry[] = [];
-
-  if (telemetry.data !== null) {
-    rows = telemetry.data;
-  }
-
-  if (history.data !== null) {
-    rows = history.data;
-  }
-
-  const waiting =
-    sessions.error !== "" || alarms.error !== "" || thresholds.error !== "" || telemetry.error !== "" || history.error !== "";
-  const latest = lastItem(rows);
-  let online = false;
-  let connecting = false;
-
-  if (selectedIncident !== null && selectedIncident.status === "IN_PROGRESS") {
-    connecting = telemetry.changedAt === 0 && now - selectedAt < ONLINE_TIMEOUT;
-
-    if (latest !== null) {
-      online = now - telemetry.changedAt < ONLINE_TIMEOUT;
-    }
-  }
-
-  let groups: AlarmGroup[] | null = null;
-  const alarmIncidentIds: number[] = [];
-  const seen: number[] = [];
-
-  if (alarms.data !== null) {
-    groups = groupAlarms(alarms.data, incidents);
-
-    for (const group of groups) {
-      alarmIncidentIds.push(group.incidentId);
-
-      if (group.alarmType !== "SOS") {
-        seen.push(group.latestId);
-      }
-    }
-  }
-
-  if (groups !== null && dismissed === null) {
-    setDismissed(seen);
-  }
+  const incidents = sessions.data?.toSorted((first, second) => second.id - first.id) ?? null;
+  const selected = incidents?.find(incident => incident.id === selectedId) ?? null;
+  const live = selected?.status === "IN_PROGRESS";
+  const telemetryPath = selected ? `/telemetry/incident/${selected.id}` : null;
+  const historyPath = selected && !live ? `${telemetryPath}?from=${selected.startedAt}` : null;
+  const telemetry = usePolling<Telemetry[]>(telemetryPath, live ? LIVE_INTERVAL : SLOW_INTERVAL);
+  const history = usePolling<Telemetry[]>(historyPath, SLOW_INTERVAL);
+  const rows = history.data ?? telemetry.data ?? [];
+  const latest = rows.at(-1) ?? null;
+  const waiting = [sessions, alarms, thresholds, telemetry, history].some(source => source.failed);
+  const connecting = live && telemetry.changedAt === 0 && now - selectedAt < ONLINE_TIMEOUT;
+  const online = live && latest !== null && now - telemetry.changedAt < ONLINE_TIMEOUT;
+  const groups = alarms.data ? groupAlarms(alarms.data, incidents ?? []) : null;
+  const renaming = dialog === "rename" && selected !== null;
 
   async function run(action: () => Promise<unknown>) {
+    setConfirmation(null);
     setBusy(true);
     setError("");
 
     try {
       await action();
-    } catch (failure) {
-      setError(errorMessage(failure, "Operacja nie powiodła się"));
+    } catch {
+      setError("Operacja nie powiodła się");
     }
 
     setBusy(false);
-    sessions.refresh();
-    alarms.refresh();
-    thresholds.refresh();
+    setVersion(value => value + 1);
+  }
+
+  function selectSession(id: number | null) {
+    setSelectedId(id);
+    setSelectedAt(Date.now());
   }
 
   function endSession(incident: Incident) {
@@ -157,79 +101,30 @@ export function App() {
       title: "Rozwiązać alarm?",
       text: `Alarm „${alarmLabels[group.alarmType]}” (${group.name}) zostanie oznaczony jako rozwiązany.`,
       button: "Rozwiąż",
-      action: async () => {
-        for (const id of group.ids) {
-          await api(`/alarms/${id}/resolve`, "PUT");
-        }
-      },
+      action: () => Promise.all(group.ids.map(id => api(`/alarms/${id}/resolve`, "PUT"))),
     });
   }
 
-  function selectSession(id: number | null) {
-    setSelectedId(id);
-    setSelectedAt(Date.now());
-  }
-
-  function accept() {
-    if (confirmation !== null) {
-      run(confirmation.action);
-      setConfirmation(null);
-    }
-  }
-
-  function openDialog(name: string) {
-    openCount.current = openCount.current + 1;
-    setDialogName(name);
-  }
-
   function closeDialog() {
-    setDialogName("");
+    setDialog("");
+    setError("");
   }
 
   function saveAndClose(action: () => Promise<unknown>) {
-    const countBefore = openCount.current;
-
     run(async () => {
       await action();
-
-      if (openCount.current === countBefore) {
-        closeDialog();
-      }
+      setDialog("");
     });
   }
 
   function saveThresholds(list: Threshold[]) {
-    saveAndClose(async () => {
-      for (const item of list) {
-        await api(`/alarm-thresholds/${item.metric}`, "PUT", {
-          threshold: item.threshold,
-          resetMargin: item.resetMargin,
-          enabled: item.enabled,
-        });
-      }
-    });
-  }
-
-  function openRename(incident: Incident) {
-    setRenamedId(incident.id);
-    openDialog("rename");
+    saveAndClose(() =>
+      Promise.all(list.map(threshold => api(`/alarm-thresholds/${threshold.metric}`, "PUT", threshold)))
+    );
   }
 
   function saveCode(code: string) {
-    if (renamedIncident !== null) {
-      saveAndClose(() => api(`/incidents/${renamedIncident.id}/code`, "PUT", { code }));
-    }
-  }
-
-  function dismissAlarm(group: AlarmGroup) {
-    if (dismissed !== null) {
-      setDismissed([...dismissed, group.latestId]);
-    }
-  }
-
-  function showAlarm(group: AlarmGroup) {
-    selectSession(group.incidentId);
-    dismissAlarm(group);
+    saveAndClose(() => api(`/incidents/${selectedId}/code`, "PUT", { code }));
   }
 
   function openSession(id: number) {
@@ -237,97 +132,56 @@ export function App() {
     closeDialog();
   }
 
-  let popups = null;
-
-  if (groups !== null && dismissed !== null) {
-    popups = (
-      <AlarmPopups
-        groups={groups}
-        dismissed={dismissed}
-        onShow={showAlarm}
-        onDismiss={dismissAlarm}
-      />
-    );
+  function dismissAlarm(group: AlarmGroup) {
+    setDismissed([...dismissed, ...group.ids]);
   }
 
-  let toast = null;
-
-  if (error !== "") {
-    toast = <Toast message={error} onClose={() => setError("")} />;
-  }
-
-  let dialogWindow = null;
-
-  if (dialogName === "archive") {
-    dialogWindow = <ArchiveDialog incidents={incidents} onOpen={openSession} onClose={closeDialog} />;
-  }
-
-  if (dialogName === "thresholds") {
-    dialogWindow = (
-      <ThresholdsDialog
-        thresholds={thresholds.data}
-        busy={busy}
-        onSave={saveThresholds}
-        onClose={closeDialog}
-      />
-    );
-  }
-
-  if (dialogName === "rename" && renamedIncident !== null) {
-    dialogWindow = <RenameDialog code={renamedIncident.code} busy={busy} onSave={saveCode} onClose={closeDialog} />;
-  }
-
-  if (confirmation !== null) {
-    dialogWindow = (
-      <Confirm
-        title={confirmation.title}
-        text={confirmation.text}
-        button={confirmation.button}
-        onYes={accept}
-        onNo={() => setConfirmation(null)}
-      />
-    );
-  }
-
-  let waitingWindow = null;
-
-  if (waiting) {
-    waitingWindow = <Waiting />;
+  function showAlarm(group: AlarmGroup) {
+    selectSession(group.incidentId);
+    dismissAlarm(group);
   }
 
   return (
     <>
-      <div inert={dialogWindow !== null || waiting}>
-        <header className="topbar glass">
-          <h1>INFRA VIEW</h1>
+      <header className="topbar glass">
+        <h1>INFRA VIEW</h1>
+        {selected !== null ? (
           <SessionBar
-            incident={selectedIncident}
+            incident={selected}
             latest={latest}
             online={online}
             connecting={connecting}
             now={now}
-            busy={busy}
             onEnd={endSession}
             onDelete={deleteSession}
-            onRename={openRename}
+            onRename={() => setDialog("rename")}
             onClose={() => selectSession(null)}
           />
-          <nav className="toolbar">
-            <button onClick={() => openDialog("archive")}>Archiwum</button>
-            <button onClick={() => openDialog("thresholds")}>Progi alarmów</button>
-            <ThemeToggle />
-          </nav>
-        </header>
+        ) : (
+          <div className="session-bar" />
+        )}
+        <nav className="toolbar">
+          <button onClick={() => setDialog("archive")}>Archiwum</button>
+          <button onClick={() => setDialog("thresholds")}>Progi alarmów</button>
+          <ThemeToggle />
+        </nav>
+      </header>
 
-        <main className="layout">
-          <aside className="pane glass">
-            <SessionList incidents={sessions.data} selectedId={selectedId} alarmIncidentIds={alarmIncidentIds} onSelect={selectSession} />
-            <AlarmList groups={groups} busy={busy} onShow={showAlarm} onResolve={resolveAlarm} />
-          </aside>
+      <main className="layout">
+        <aside className="pane glass">
+          <SessionList
+            incidents={incidents}
+            selectedId={selectedId}
+            groups={groups}
+            onSelect={selectSession}
+          />
+          <AlarmList groups={groups} onShow={showAlarm} onResolve={resolveAlarm} />
+        </aside>
 
+        {selected !== null ? (
           <SessionView
             key={selectedId}
-            incident={selectedIncident}
+            incident={selected}
             rows={rows}
             thresholds={thresholds.data}
             waiting={waiting}
@@ -335,17 +189,57 @@ export function App() {
             online={online}
             connecting={connecting}
           />
-        </main>
+        ) : (
+          <p className="card glass muted empty">Wybierz sesję z listy, aby zobaczyć obraz z kamery i pomiary</p>
+        )}
+      </main>
 
-        {popups}
-      </div>
+      {groups !== null && (
+        <AlarmPopups groups={groups} dismissed={dismissed} onShow={showAlarm} onDismiss={dismissAlarm} />
+      )}
 
-      <div inert={waiting}>
-        <Appear>{dialogWindow}</Appear>
-      </div>
+      {error !== "" && dialog !== "thresholds" && !renaming && (
+        <div className="toast glass" role="alert">
+          <span className="orange">{error}</span>
+          <button onClick={() => setError("")}>Zamknij</button>
+        </div>
+      )}
 
-      <Appear>{waitingWindow}</Appear>
-      <Appear>{toast}</Appear>
+      {dialog === "archive" && (
+        <ArchiveDialog incidents={incidents} onOpen={openSession} onClose={closeDialog} />
+      )}
+
+      {dialog === "thresholds" && (
+        <ThresholdsDialog
+          thresholds={thresholds.data}
+          busy={busy}
+          error={error}
+          onSave={saveThresholds}
+          onClose={closeDialog}
+        />
+      )}
+
+      {renaming && (
+        <RenameDialog
+          code={selected.code}
+          busy={busy}
+          error={error}
+          onSave={saveCode}
+          onClose={closeDialog}
+        />
+      )}
+
+      {confirmation !== null && (
+        <Confirm
+          title={confirmation.title}
+          text={confirmation.text}
+          button={confirmation.button}
+          onYes={() => run(confirmation.action)}
+          onNo={() => setConfirmation(null)}
+        />
+      )}
+
+      {waiting && <Waiting />}
     </>
   );
 }

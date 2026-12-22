@@ -1,12 +1,29 @@
-import type { AlarmGroup } from "./types";
+import type { Alarm, AlarmGroup, Incident } from "./types";
 import { alarmLabels } from "./config";
 
-export function alarmTitle(group: AlarmGroup) {
-  if (group.ids.length > 1) {
-    return `${alarmLabels[group.alarmType]} ×${group.ids.length}`;
+export function groupAlarms(alarms: Alarm[], incidents: Incident[]) {
+  const groups: AlarmGroup[] = [];
+
+  for (const alarm of alarms) {
+    const group = groups.find(
+      item => item.incidentId === alarm.incidentId && item.alarmType === alarm.alarmType
+    );
+
+    if (group) {
+      group.ids.push(alarm.id);
+    } else {
+      const incident = incidents.find(item => item.id === alarm.incidentId);
+      const name = incident?.code ?? `Sesja ${alarm.incidentId}`;
+      groups.push({ ...alarm, name, ids: [alarm.id] });
+    }
   }
 
-  return alarmLabels[group.alarmType];
+  return groups;
+}
+
+export function alarmTitle(group: AlarmGroup) {
+  const label = alarmLabels[group.alarmType];
+  return group.ids.length > 1 ? `${label} ×${group.ids.length}` : label;
 }
 
 export function formatNumber(value: number | null, digits: number) {
@@ -23,10 +40,6 @@ export function formatDate(value: string | number) {
 
 export function formatTime(value: string | number) {
   return new Date(value).toLocaleTimeString("pl-PL");
-}
-
-export function formatDay(value: string) {
-  return new Date(value).toLocaleDateString("sv-SE");
 }
 
 export function formatClock(seconds: number) {

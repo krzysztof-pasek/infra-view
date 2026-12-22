@@ -1,4 +1,4 @@
-import { screen } from "@testing-library/react";
+import { fireEvent, screen } from "@testing-library/react";
 import type { Incident, Telemetry } from "../src/types";
 
 export const jan: Incident = { id: 1, code: "Jan Kowalski", startedAt: "2026-09-21T10:00:00Z", endedAt: null, status: "IN_PROGRESS" };
@@ -20,5 +20,9 @@ export function cameraImage() {
 }
 
 export function imagePath() {
-  return cameraImage().getAttribute("src");
+  return cameraImage().getAttribute("src")?.replace(/&time=\d+$/, "");
+}
+
+export function pressEscape(dialog: HTMLElement) {
+  fireEvent(dialog, new Event("cancel", { cancelable: true }));
 }
