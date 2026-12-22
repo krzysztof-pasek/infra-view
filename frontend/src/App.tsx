@@ -105,6 +105,11 @@ export function App() {
     });
   }
 
+  function openDialog(name: string) {
+    setDialog(name);
+    setError("");
+  }
+
   function closeDialog() {
     setDialog("");
     setError("");
@@ -154,15 +159,15 @@ export function App() {
             now={now}
             onEnd={endSession}
             onDelete={deleteSession}
-            onRename={() => setDialog("rename")}
+            onRename={() => openDialog("rename")}
             onClose={() => selectSession(null)}
           />
         ) : (
           <div className="session-bar" />
         )}
         <nav className="toolbar">
-          <button onClick={() => setDialog("archive")}>Archiwum</button>
-          <button onClick={() => setDialog("thresholds")}>Progi alarmów</button>
+          <button onClick={() => openDialog("archive")}>Archiwum</button>
+          <button onClick={() => openDialog("thresholds")}>Progi alarmów</button>
           <ThemeToggle />
         </nav>
       </header>

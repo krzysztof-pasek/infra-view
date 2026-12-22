@@ -337,6 +337,19 @@ it("błąd operacji zostaje na ekranie do zamknięcia", async () => {
   await waitFor(() => expect(message.isConnected).toBe(false));
 });
 
+it.each(["Progi alarmów", "Zmień nazwę"])("błąd wcześniejszej operacji nie pokazuje się w oknie „%s”", async name => {
+  mockApi({ rejected: "PUT /api/incidents/1/end" });
+  render(<App />);
+
+  await chooseFromMenu("Zakończ sesję");
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Zakończ sesję" }));
+  await screen.findByText("Operacja nie powiodła się");
+  fireEvent.click(screen.getByRole("button", { name, hidden: true }));
+
+  expect(screen.getByRole("dialog")).toBeTruthy();
+  expect(screen.queryByText("Operacja nie powiodła się")).toBeNull();
+});
+
 it("archiwum filtruje sesje, odtwarza nagranie zakończonej od początku i pobiera do niego pomiary całej sesji", async () => {
   const fetchMock = mockApi();
   vi.setSystemTime(START);
