@@ -1,17 +1,16 @@
 import { useEffect, useState } from "react";
-import { api, errorMessage } from "./api";
+import { api } from "./api";
 import { RETRY_TIMEOUT } from "./config";
 
 type Snapshot<T> = {
   path: string;
   data: T | null;
-  error: string;
+  failed: boolean;
   changedAt: number;
 };
 
-export function usePolling<T>(path: string | null, interval: number) {
+export function usePolling<T>(path: string | null, interval: number, version = 0) {
   const [snapshot, setSnapshot] = useState<Snapshot<T> | null>(null);
-  const [version, setVersion] = useState(0);
 
   useEffect(() => {
     if (path === null) {
@@ -27,7 +26,8 @@ export function usePolling<T>(path: string | null, interval: number) {
       let wait = interval;
 
       try {
-        const data = await api<T>(currentPath);
+        const response = await api(currentPath);
+        const data: T = await response.json();
         const text = JSON.stringify(data);
 
         if (text !== lastText && lastText !== "") {
@@ -37,20 +37,18 @@ export function usePolling<T>(path: string | null, interval: number) {
         lastText = text;
 
         if (active) {
-          setSnapshot({ path: currentPath, data, error: "", changedAt });
+          setSnapshot({ path: currentPath, data, failed: false, changedAt });
         }
-      } catch (error) {
-        const message = errorMessage(error, "Nie udało się pobrać danych");
-
+      } catch {
         wait = Math.min(wait, RETRY_TIMEOUT);
 
         if (active) {
           setSnapshot(previous => {
             if (previous !== null && previous.path === currentPath) {
-              return { ...previous, error: message };
+              return { ...previous, failed: true };
             }
 
-            return { path: currentPath, data: null, error: message, changedAt: 0 };
+            return { path: currentPath, data: null, failed: true, changedAt: 0 };
           });
         }
       }
@@ -68,13 +66,9 @@ export function usePolling<T>(path: string | null, interval: number) {
     };
   }, [path, interval, version]);
 
-  function refresh() {
-    setVersion(value => value + 1);
-  }
-
   if (snapshot === null || snapshot.path !== path) {
-    return { data: null, error: "", changedAt: 0, refresh };
+    return { data: null, failed: false, changedAt: 0 };
   }
 
-  return { ...snapshot, refresh };
+  return snapshot;
 }

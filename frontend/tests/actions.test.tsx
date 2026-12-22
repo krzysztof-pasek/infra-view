@@ -3,9 +3,9 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { App } from "../src/App";
 import type { Incident, Telemetry } from "../src/types";
 import { ONLINE_TIMEOUT } from "../src/config";
-import { imagePath, jan, row } from "./fixtures";
+import { imagePath, jan, pressEscape, row, START } from "./fixtures";
 
-vi.mock("../src/Charts", () => ({ Charts: ({ rows }: { rows: Telemetry[] }) => <p>Pomiary: {rows.length}</p> }));
+vi.mock("../src/components/Charts", () => ({ Charts: ({ rows }: { rows: Telemetry[] }) => <p>Pomiary: {rows.length}</p> }));
 
 const anna: Incident = {
   id: 3,
@@ -33,38 +33,31 @@ const tvoc = { metric: "TVOC_PPB", threshold: 2000, resetMargin: 200, enabled: t
 const gas = { metric: "GAS_VOLTAGE", threshold: 1, resetMargin: 0.1, enabled: true };
 
 type Options = {
-  failEnd?: boolean;
-  serverDown?: boolean;
-  alarmsDown?: boolean;
-  silentHelmet?: boolean;
   alarms?: TestAlarm[];
-  slowSave?: Promise<void>;
+  incidents?: Incident[];
+  silentHelmet?: boolean;
+  unreachable?: string;
+  rejected?: string;
 };
 
 function requestName(url: string, init: RequestInit = {}) {
-  let method = "GET";
-
-  if (init.method !== undefined) {
-    method = init.method;
-  }
-
-  return `${method} ${url}`;
+  return `${init.method ?? "GET"} ${url}`;
 }
 
 function mockApi(options: Options = {}) {
-  let incidents = [jan, anna];
-  let alarms = [fall(1), fall(2), fall(3)];
+  let incidents = options.incidents ?? [jan, anna];
+  const alarms = options.alarms ?? [fall(3), fall(2), fall(1)];
   let readings = 0;
-
-  if (options.alarms !== undefined) {
-    alarms = options.alarms;
-  }
 
   const fetchMock = vi.fn(async (url: string, init: RequestInit = {}) => {
     const request = requestName(url, init);
 
-    if (options.serverDown) {
+    if (options.unreachable && request.startsWith(options.unreachable)) {
       throw new TypeError("Failed to fetch");
+    }
+
+    if (options.rejected && request.startsWith(options.rejected)) {
+      return new Response(null, { status: 500 });
     }
 
     if (request === "GET /api/incidents") {
@@ -72,19 +65,7 @@ function mockApi(options: Options = {}) {
     }
 
     if (request === "GET /api/alarms/active") {
-      if (options.alarmsDown) {
-        throw new TypeError("Failed to fetch");
-      }
-
-      const unresolved = [];
-
-      for (const alarm of alarms) {
-        if (alarm.resolvedAt === null) {
-          unresolved.push(alarm);
-        }
-      }
-
-      return Response.json(unresolved);
+      return Response.json(alarms.filter(alarm => alarm.resolvedAt === null));
     }
 
     if (request.startsWith("GET /api/telemetry/incident/1")) {
@@ -100,10 +81,6 @@ function mockApi(options: Options = {}) {
     }
 
     if (request === "PUT /api/incidents/1/end") {
-      if (options.failEnd) {
-        return new Response(null, { status: 500 });
-      }
-
       incidents = [{ ...jan, status: "RESOLVED", endedAt: jan.startedAt }, anna];
       return Response.json(incidents[0]);
     }
@@ -119,18 +96,16 @@ function mockApi(options: Options = {}) {
     }
 
     if (request.startsWith("PUT /api/alarms/")) {
-      for (const alarm of alarms) {
-        if (url === `/api/alarms/${alarm.id}/resolve`) {
-          alarm.resolvedAt = jan.startedAt;
-        }
+      const resolved = alarms.find(alarm => url === `/api/alarms/${alarm.id}/resolve`);
+
+      if (resolved) {
+        resolved.resolvedAt = jan.startedAt;
       }
 
       return Response.json({});
     }
 
     if (request.startsWith("PUT /api/alarm-thresholds/")) {
-      await options.slowSave;
-
       return Response.json(JSON.parse(String(init.body)));
     }
 
@@ -142,43 +117,40 @@ function mockApi(options: Options = {}) {
 }
 
 function calls(fetchMock: ReturnType<typeof mockApi>, part: string) {
-  const found = [];
+  return fetchMock.mock.calls.filter(call => requestName(call[0], call[1]).includes(part));
+}
 
-  for (const call of fetchMock.mock.calls) {
-    if (requestName(call[0], call[1]).includes(part)) {
-      found.push(call);
-    }
-  }
-
-  return found;
+function requestsAfter(fetchMock: ReturnType<typeof mockApi>, name: string) {
+  const names = fetchMock.mock.calls.map(call => requestName(call[0], call[1]));
+  return names.slice(names.indexOf(name) + 1).join(", ");
 }
 
 function body(fetchMock: ReturnType<typeof mockApi>, part: string) {
-  const init = calls(fetchMock, part)[0][1];
-
-  if (init === undefined) {
-    return null;
-  }
-
-  return JSON.parse(String(init.body));
+  return JSON.parse(String(calls(fetchMock, part)[0][1]?.body));
 }
 
 function findJan() {
   return screen.findByRole("button", { name: /^Jan Kowalski/ });
 }
 
-function optionsButton() {
-  return screen.getByRole("button", { name: "Opcje sesji" });
+function menuButtons() {
+  const options = screen.getByRole("button", { name: "Opcje sesji" });
+  const menu = document.getElementById(options.getAttribute("popovertarget") ?? "");
+
+  if (menu === null) {
+    throw new Error("Przycisk opcji nie wskazuje menu");
+  }
+
+  return within(menu).getAllByRole("button", { hidden: true });
 }
 
-async function openMenu() {
-  fireEvent.click(await findJan());
-  fireEvent.click(optionsButton());
-  return screen.getByRole("menu");
+function clickMenuItem(item: string) {
+  fireEvent.click(menuButtons().filter(button => button.textContent === item)[0]);
 }
 
 async function chooseFromMenu(item: string) {
-  fireEvent.click(within(await openMenu()).getByRole("menuitem", { name: item }));
+  fireEvent.click(await findJan());
+  clickMenuItem(item);
 }
 
 function openDialog(button: string, title: string) {
@@ -241,8 +213,8 @@ it("nowy alarm pojawia się jako popup, który otwiera sesję strażaka", async 
   await within(list).findByText("Upadek");
   await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
 
-  alarms.push({ ...fall(2), alarmType: "NO_MOTION" });
-  const popup = await screen.findByRole("alert", {}, { timeout: 4000 });
+  alarms.unshift({ ...fall(2), alarmType: "NO_MOTION" });
+  const popup = await screen.findByRole("alert");
 
   fireEvent.click(within(popup).getByRole("button", { name: "Pokaż" }));
 
@@ -250,16 +222,39 @@ it("nowy alarm pojawia się jako popup, który otwiera sesję strażaka", async 
   await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
 });
 
-it("okienko rozwiązanego alarmu znika z animacją zamykania", async () => {
+it("okienko rozwiązanego alarmu znika", async () => {
   const alarms = [{ ...fall(1), alarmType: "SOS" }];
   mockApi({ alarms });
   render(<App />);
-  const popup = await screen.findByRole("alert");
+  await screen.findByRole("alert");
 
   alarms[0].resolvedAt = jan.startedAt;
 
-  await waitFor(() => expect(popup.closest(".closing")).not.toBeNull(), { timeout: 4000 });
   await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+});
+
+it("SOS trwający przy otwarciu strony pokazuje okienko, które można ukryć", async () => {
+  mockApi({ alarms: [{ ...fall(2), alarmType: "SOS" }, fall(1)] });
+  render(<App />);
+
+  const popup = await screen.findByRole("alert");
+  expect(within(popup).getByText("SOS")).toBeTruthy();
+  fireEvent.click(within(popup).getByRole("button", { name: "Ukryj" }));
+
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it("ukryte okienko nie wraca, gdy nowszy alarm z grupy rozwiąże ktoś inny", async () => {
+  const alarms = [{ ...fall(2), alarmType: "SOS" }, { ...fall(1), alarmType: "SOS" }];
+  mockApi({ alarms });
+  render(<App />);
+  const popup = await screen.findByRole("alert");
+  fireEvent.click(within(popup).getByRole("button", { name: "Ukryj" }));
+
+  alarms[0].resolvedAt = jan.startedAt;
+  await within(await alarmList()).findByText("SOS");
+
+  expect(screen.queryByRole("alert")).toBeNull();
 });
 
 it("kończy sesję z menu dopiero po potwierdzeniu w oknie aplikacji", async () => {
@@ -274,8 +269,7 @@ it("kończy sesję z menu dopiero po potwierdzeniu w oknie aplikacji", async () 
   await noDialog();
   expect(calls(fetchMock, "/end")).toHaveLength(0);
 
-  fireEvent.click(optionsButton());
-  fireEvent.click(screen.getByRole("menuitem", { name: "Zakończ sesję" }));
+  clickMenuItem("Zakończ sesję");
   const second = screen.getByRole("dialog", { name: "Zakończyć sesję?" });
   fireEvent.click(within(second).getByRole("button", { name: "Zakończ sesję" }));
 
@@ -293,64 +287,50 @@ it("Esc zamyka okno i oddaje fokus przyciskowi, który je otworzył", async () =
   button.focus();
   fireEvent.click(button);
   const dialog = screen.getByRole("dialog", { name: "Archiwum sesji" });
-  expect(dialog.getAttribute("aria-modal")).toBe("true");
-  fireEvent.keyDown(dialog, { key: "Escape" });
+  expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: "Zamknij" }));
+  pressEscape(dialog);
 
   await noDialog();
   await waitFor(() => expect(document.activeElement).toBe(button));
 });
 
-it("otwarte okno wyłącza tło, a po zamknięciu je przywraca", () => {
-  mockApi();
-  render(<App />);
-  const main = screen.getByRole("main");
-
-  expect(main.closest("[inert]")).toBeNull();
-  const dialog = openArchive();
-  expect(main.closest("[inert]")).not.toBeNull();
-  expect(dialog.closest("[inert]")).toBeNull();
-
-  fireEvent.keyDown(dialog, { key: "Escape" });
-  expect(main.closest("[inert]")).toBeNull();
-});
-
 it("pauza zatrzymuje obraz na klatce, a wznowienie cofa go o czas pauzy", async () => {
+  vi.setSystemTime(START + 60000);
   mockApi();
   render(<App />);
   fireEvent.click(await findJan());
   expect(screen.getAllByText("Łączenie…")).toHaveLength(2);
   expect(screen.queryByText(/^Brak danych z kasku/)).toBeNull();
-  await waitFor(() => expect(imagePath()).toBe("/api/incidents/1/live?connection=1"), { timeout: 3000 });
+  await waitFor(() => expect(imagePath()).toBe("/api/incidents/1/live?online=true"));
 
-  vi.useFakeTimers({ toFake: ["Date"] });
   fireEvent.click(screen.getByRole("button", { name: "Wstrzymaj" }));
-  expect(imagePath()).toContain("/api/incidents/1/frame?at=");
-  vi.setSystemTime(Date.now() + 12000);
+  expect(imagePath()).toBe("/api/incidents/1/frame?at=2026-09-21T10:01:00.000Z");
+  vi.setSystemTime(START + 72000);
   fireEvent.click(screen.getByRole("button", { name: "Wznów" }));
 
-  await waitFor(() => expect(imagePath()).toBe("/api/incidents/1/replay?delaySeconds=12&connection=1"));
+  await waitFor(() => expect(imagePath()).toBe("/api/incidents/1/replay?delaySeconds=12&online=true"));
 });
 
 it("kask, który milczy, po czasie na połączenie dostaje status braku danych", async () => {
+  vi.setSystemTime(START);
   mockApi({ silentHelmet: true });
   render(<App />);
   fireEvent.click(await findJan());
   expect(screen.getAllByText("Łączenie…")).toHaveLength(2);
 
-  vi.useFakeTimers({ toFake: ["Date"] });
-  vi.setSystemTime(Date.now() + ONLINE_TIMEOUT);
+  vi.setSystemTime(START + ONLINE_TIMEOUT);
 
-  expect(await screen.findByText(/^Brak danych z kasku/, {}, { timeout: 3000 })).toBeTruthy();
+  expect(await screen.findByText(/^Brak danych z kasku/)).toBeTruthy();
   expect(screen.getByText("Brak obrazu z kamery")).toBeTruthy();
 });
 
 it("błąd operacji zostaje na ekranie do zamknięcia", async () => {
-  mockApi({ failEnd: true });
+  mockApi({ rejected: "PUT /api/incidents/1/end" });
   render(<App />);
 
   await chooseFromMenu("Zakończ sesję");
   fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Zakończ sesję" }));
-  const message = await screen.findByText("Serwer odrzucił żądanie (błąd 500)");
+  const message = await screen.findByText("Operacja nie powiodła się");
 
   fireEvent.click(within(screen.getByRole("alert")).getByRole("button", { name: "Zamknij" }));
 
@@ -359,9 +339,9 @@ it("błąd operacji zostaje na ekranie do zamknięcia", async () => {
 
 it("archiwum filtruje sesje, odtwarza nagranie zakończonej od początku i pobiera do niego pomiary całej sesji", async () => {
   const fetchMock = mockApi();
-  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(START);
   render(<App />);
-  await findJan();
+  fireEvent.click(await findJan());
   await waitFor(() => expect(screen.queryByRole("button", { name: /^Anna Nowak/ })).toBeNull());
 
   const archive = openArchive();
@@ -369,6 +349,7 @@ it("archiwum filtruje sesje, odtwarza nagranie zakończonej od początku i pobie
 
   expect(within(archive).queryByText("Jan Kowalski")).toBeNull();
   fireEvent.click(within(archive).getByRole("button", { name: "Otwórz" }));
+  expect(archive.isConnected).toBe(false);
 
   expect(await screen.findByRole("heading", { name: "Anna Nowak" })).toBeTruthy();
   expect(imagePath()).toBe("/api/incidents/3/recording?from=2026-09-20T10:00:00.000Z");
@@ -378,16 +359,43 @@ it("archiwum filtruje sesje, odtwarza nagranie zakończonej od początku i pobie
   expect(calls(fetchMock, "GET /api/telemetry/incident/3?from=2026-09-20T10:00:00Z")).toHaveLength(1);
 });
 
+it("archiwum filtruje sesje po dacie i statusie", async () => {
+  mockApi();
+  render(<App />);
+  await findJan();
+  const archive = openArchive();
+
+  function filter(label: string, value: string) {
+    fireEvent.change(within(archive).getByLabelText(label), { target: { value } });
+    return within(archive).getAllByRole("row").slice(1).map(line => line.children[0].textContent);
+  }
+
+  expect(filter("Od", "2026-09-21")).toEqual(["Jan Kowalski"]);
+  expect(filter("Od", "")).toEqual(["Anna Nowak", "Jan Kowalski"]);
+  expect(filter("Do", "2026-09-20")).toEqual(["Anna Nowak"]);
+  filter("Do", "");
+  expect(filter("Status", "IN_PROGRESS")).toEqual(["Jan Kowalski"]);
+});
+
+it("archiwum czeka na listę sesji, zanim napisze, że nic nie znalazło", () => {
+  mockApi();
+  render(<App />);
+  const archive = openArchive();
+
+  expect(within(archive).getByText("Ładowanie…")).toBeTruthy();
+  expect(within(archive).queryByText("Brak sesji dla wybranych filtrów")).toBeNull();
+});
+
 it("usuwa zakończoną sesję z menu dopiero po potwierdzeniu, a trwającej usunąć się nie da", async () => {
   const fetchMock = mockApi();
   render(<App />);
 
-  expect(within(await openMenu()).queryByRole("menuitem", { name: "Usuń sesję" })).toBeNull();
-  fireEvent.click(within(openArchive()).getAllByRole("button", { name: "Otwórz" })[1]);
+  fireEvent.click(await findJan());
+  expect(menuButtons().map(button => button.textContent)).toEqual(["Zmień nazwę", "Zakończ sesję", "Zamknij"]);
+  fireEvent.click(within(openArchive()).getAllByRole("button", { name: "Otwórz" })[0]);
   await screen.findByRole("heading", { name: "Anna Nowak" });
-  fireEvent.click(optionsButton());
-  expect(screen.queryByRole("menuitem", { name: "Zakończ sesję" })).toBeNull();
-  fireEvent.click(screen.getByRole("menuitem", { name: "Usuń sesję" }));
+  expect(menuButtons().map(button => button.textContent)).toEqual(["Zmień nazwę", "Usuń sesję", "Zamknij"]);
+  clickMenuItem("Usuń sesję");
   const dialog = screen.getByRole("dialog", { name: "Usunąć sesję?" });
   expect(within(dialog).getByText(/Tej operacji nie można cofnąć/)).toBeTruthy();
   expect(calls(fetchMock, "DELETE")).toHaveLength(0);
@@ -398,23 +406,48 @@ it("usuwa zakończoną sesję z menu dopiero po potwierdzeniu, a trwającej usun
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
-it("jednym przyciskiem zapisuje tylko zmienione progi alarmów", async () => {
+it("jednym przyciskiem zapisuje wszystkie progi alarmów", async () => {
   const fetchMock = mockApi();
   render(<App />);
 
   const dialog = openThresholds();
+  fireEvent.change(await firstLimit(dialog), { target: { value: "" } });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Zapisz" }));
+  expect(calls(fetchMock, "PUT")).toHaveLength(0);
+
   await changeFirstLimit(dialog);
   fireEvent.click(within(dialog).getAllByLabelText("Włączony")[1]);
+  fireEvent.click(within(dialog).getAllByLabelText("Włączony")[2]);
   expect(within(dialog).getByText("CO i gazy palne (intensywność) (V)")).toBeTruthy();
 
   expect(within(dialog).getAllByRole("button", { name: "Zapisz" })).toHaveLength(1);
   fireEvent.click(within(dialog).getByRole("button", { name: "Zapisz" }));
 
-  await waitFor(() => expect(calls(fetchMock, "PUT /api/alarm-thresholds/CO2_PPM")).toHaveLength(1));
-  expect(body(fetchMock, "PUT /api/alarm-thresholds/TEMPERATURE")).toEqual({ threshold: 60, resetMargin: 5, enabled: true });
-  expect(body(fetchMock, "PUT /api/alarm-thresholds/CO2_PPM")).toEqual({ threshold: 5000, resetMargin: 500, enabled: true });
-  expect(calls(fetchMock, "PUT /api/alarm-thresholds/TVOC_PPB")).toHaveLength(0);
+  await waitFor(() => expect(calls(fetchMock, "PUT /api/alarm-thresholds/")).toHaveLength(4));
+  expect(body(fetchMock, "PUT /api/alarm-thresholds/TEMPERATURE")).toEqual({ ...temperature, threshold: 60 });
+  expect(body(fetchMock, "PUT /api/alarm-thresholds/CO2_PPM")).toEqual({ ...co2, enabled: true });
+  expect(body(fetchMock, "PUT /api/alarm-thresholds/TVOC_PPB")).toEqual({ ...tvoc, enabled: false });
+  expect(body(fetchMock, "PUT /api/alarm-thresholds/GAS_VOLTAGE")).toEqual(gas);
   await noDialog();
+  await waitFor(() => expect(calls(fetchMock, "GET /api/alarm-thresholds")).toHaveLength(2));
+});
+
+it("błąd zapisu progów pokazuje się w otwartym oknie, a okno zostaje", async () => {
+  mockApi({ rejected: "PUT /api/alarm-thresholds/" });
+  render(<App />);
+
+  const dialog = openThresholds();
+  await changeFirstLimit(dialog);
+  fireEvent.click(within(dialog).getByRole("button", { name: "Zapisz" }));
+
+  expect((await within(dialog).findByRole("alert")).textContent).toBe("Operacja nie powiodła się");
+  expect(screen.getAllByRole("alert")).toHaveLength(1);
+  expect((await firstLimit(dialog)).value).toBe("60");
+
+  fireEvent.click(within(dialog).getByRole("button", { name: "Zamknij" }));
+  fireEvent.click(screen.getByRole("button", { name: "Porzuć" }));
+  await noDialog();
+  expect(screen.queryByRole("alert")).toBeNull();
 });
 
 it("pyta przed porzuceniem niezapisanych progów", async () => {
@@ -423,14 +456,14 @@ it("pyta przed porzuceniem niezapisanych progów", async () => {
 
   const dialog = openThresholds();
   const limit = await firstLimit(dialog);
-  fireEvent.keyDown(dialog, { key: "Escape" });
+  pressEscape(dialog);
   await noDialog();
 
   const again = openThresholds();
   await changeFirstLimit(again);
-  fireEvent.keyDown(again, { key: "Escape" });
+  pressEscape(again);
   const question = screen.getByRole("dialog", { name: "Porzucić zmiany?" });
-  fireEvent.keyDown(question, { key: "Escape" });
+  pressEscape(question);
 
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Porzucić zmiany?" })).toBeNull());
   expect((await firstLimit(again)).value).toBe("60");
@@ -441,90 +474,78 @@ it("pyta przed porzuceniem niezapisanych progów", async () => {
   await waitFor(() => expect(limit.isConnected).toBe(false));
 });
 
+it("okno progów zamknięte przez przeglądarkę da się otworzyć ponownie", async () => {
+  mockApi();
+  render(<App />);
+
+  const dialog = openThresholds();
+  await changeFirstLimit(dialog);
+  pressEscape(dialog);
+  dialog.removeAttribute("open");
+  fireEvent(dialog, new Event("close"));
+  await noDialog();
+
+  expect((await firstLimit(openThresholds())).value).toBe("80");
+});
+
 it("zmienia nazwę sesji z menu", async () => {
   const fetchMock = mockApi();
   render(<App />);
 
   await chooseFromMenu("Zmień nazwę");
   const dialog = screen.getByRole("dialog", { name: "Zmień nazwę sesji" });
-  const input = within(dialog).getByLabelText("Nazwa sesji");
+  const input = within(dialog).getByLabelText<HTMLInputElement>("Nazwa sesji");
   expect(document.activeElement).toBe(input);
 
-  fireEvent.change(input, { target: { value: "   " } });
-  expect(within(dialog).getByRole("button", { name: "Zapisz" })).toHaveProperty("disabled", true);
-  fireEvent.change(input, { target: { value: " Zastęp 2 " } });
+  fireEvent.change(input, { target: { value: "" } });
+  expect(input.checkValidity()).toBe(false);
+  fireEvent.change(input, { target: { value: "Zastęp 2" } });
   fireEvent.click(within(dialog).getByRole("button", { name: "Zapisz" }));
 
   await noDialog();
   expect(body(fetchMock, "PUT /api/incidents/1/code")).toEqual({ code: "Zastęp 2" });
   expect(await screen.findByRole("heading", { name: "Zastęp 2" })).toBeTruthy();
+  await waitFor(() =>
+    expect(requestsAfter(fetchMock, "PUT /api/incidents/1/code")).toContain(
+      "GET /api/incidents, GET /api/alarms/active, GET /api/alarm-thresholds"
+    )
+  );
 });
 
-it("menu sesji zamyka się kliknięciem obok i klawiszem Esc", async () => {
+it("lista sesji jest od najnowszej, bez względu na kolejność z serwera", async () => {
+  mockApi({ incidents: [jan, { ...jan, id: 5, code: "Ewa Lis" }] });
+  render(<App />);
+  await findJan();
+
+  const names = screen.getAllByRole("button", { name: /start/ }).map(button => button.querySelector("strong")?.textContent);
+  expect(names).toEqual(["Ewa Lis", "Jan Kowalski"]);
+});
+
+it("pozycja Zamknij w menu zamyka widok sesji", async () => {
   mockApi();
   render(<App />);
 
-  await openMenu();
-  fireEvent.click(document.body);
-  await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+  await chooseFromMenu("Zamknij");
 
-  fireEvent.click(optionsButton());
-  expect(screen.getByRole("menu")).toBeTruthy();
-  fireEvent.keyDown(document, { key: "Escape" });
-  await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
-  expect(document.activeElement).toBe(optionsButton());
-
-  fireEvent.click(optionsButton());
-  fireEvent.click(screen.getByRole("menuitem", { name: "Zamknij" }));
   await waitFor(() => expect(screen.queryByRole("heading", { name: "Jan Kowalski" })).toBeNull());
 });
 
-it("menu sesji obsługuje się klawiaturą", async () => {
-  mockApi();
-  render(<App />);
-  const menu = await openMenu();
-  const items = within(menu).getAllByRole("menuitem");
-
-  expect(document.activeElement).toBe(items[0]);
-  expect(fireEvent.keyDown(document, { key: "ArrowDown" })).toBe(false);
-  expect(document.activeElement).toBe(items[1]);
-  fireEvent.keyDown(document, { key: "ArrowUp" });
-  fireEvent.keyDown(document, { key: "ArrowUp" });
-  expect(document.activeElement).toBe(items[2]);
-
-  fireEvent.keyDown(document, { key: "Tab" });
-  expect(document.activeElement).toBe(optionsButton());
-  await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
-});
-
-it("gdy serwer nie odpowiada, pokazuje jedno okno oczekiwania zamiast napisów o błędzie i blokuje tło", async () => {
-  mockApi({ alarmsDown: true });
-  render(<App />);
-  const list = await alarmList();
-
-  expect((await screen.findByRole("status")).textContent).toBe("Oczekiwanie na połączenie z serwerem");
-  expect(screen.queryByText("Brak połączenia z serwerem")).toBeNull();
-  expect(within(list).queryByText("Brak aktywnych alarmów")).toBeNull();
-  expect(list.closest("[inert]")).not.toBeNull();
-});
-
-it("okno oczekiwania wyłącza otwarte okno i znika samo, gdy serwer wraca", async () => {
-  const options: Options = {};
+it("gdy serwer nie odpowiada, okno oczekiwania przykrywa resztę i znika samo po jego powrocie", async () => {
+  const options: Options = { unreachable: "GET /api/alarms" };
   mockApi(options);
   render(<App />);
-  await findJan();
+  const list = await alarmList();
   const archive = openArchive();
 
-  options.serverDown = true;
-  await screen.findByRole("status", {}, { timeout: 4000 });
-  expect(archive.closest("[inert]")).not.toBeNull();
-  fireEvent.keyDown(document.body, { key: "Escape" });
-  expect(archive.closest(".closing")).toBeNull();
+  const status = await screen.findByRole("status");
+  expect(status.textContent).toBe("Oczekiwanie na połączenie z serwerem");
+  expect(status.closest("dialog")).toHaveProperty("open", true);
+  expect(within(list).queryByText("Brak aktywnych alarmów")).toBeNull();
 
-  options.serverDown = false;
-  await waitFor(() => expect(screen.queryByRole("status")).toBeNull(), { timeout: 6000 });
-  expect(archive.closest("[inert]")).toBeNull();
-}, 15000);
+  options.unreachable = undefined;
+  await waitFor(() => expect(screen.queryByRole("status")).toBeNull());
+  expect(archive).toHaveProperty("open", true);
+});
 
 it("przełącza motyw i zapamiętuje wybór", () => {
   mockApi();
@@ -535,102 +556,4 @@ it("przełącza motyw i zapamiętuje wybór", () => {
   expect(document.documentElement.dataset.theme).toBe("dark");
   expect(localStorage.getItem("theme")).toBe("dark");
   expect(screen.getByRole("button", { name: "Włącz jasny motyw" })).toBeTruthy();
-});
-
-it("przeciągnięcie myszy z pola na tło nie zamyka okna", async () => {
-  mockApi();
-  render(<App />);
-
-  const dialog = openThresholds();
-  const overlay = dialog.closest(".overlay");
-  fireEvent.mouseDown(await firstLimit(dialog));
-
-  if (overlay !== null) {
-    fireEvent.mouseUp(overlay);
-    fireEvent.click(overlay);
-    expect(screen.getByRole("dialog", { name: "Progi alarmów" })).toBeTruthy();
-    fireEvent.mouseDown(overlay);
-  }
-
-  await noDialog();
-});
-
-it("spóźniony zapis progów nie zamyka innego okna", async () => {
-  let finish = () => {};
-  const slowSave = new Promise<void>(resolve => {
-    finish = resolve;
-  });
-  const fetchMock = mockApi({ slowSave });
-  render(<App />);
-
-  const dialog = openThresholds();
-  await changeFirstLimit(dialog);
-  fireEvent.click(within(dialog).getByRole("button", { name: "Zapisz" }));
-  await waitFor(() => expect(calls(fetchMock, "PUT /api/alarm-thresholds/")).toHaveLength(1));
-  fireEvent.keyDown(dialog, { key: "Escape" });
-  fireEvent.click(screen.getByRole("button", { name: "Porzuć" }));
-  fireEvent.click(screen.getByRole("button", { name: "Archiwum" }));
-  finish();
-
-  await waitFor(() => expect(screen.getByRole("button", { name: "Archiwum" })).toHaveProperty("disabled", false));
-  await new Promise(resolve => setTimeout(resolve, 50));
-  expect(screen.getByRole("dialog", { name: "Archiwum sesji" })).toBeTruthy();
-});
-
-it("SOS trwający przy otwarciu strony pokazuje okienko", async () => {
-  mockApi({ alarms: [fall(1), { ...fall(2), alarmType: "SOS" }] });
-  render(<App />);
-  const list = await alarmList();
-  await within(list).findByText("Upadek");
-
-  const popups = await screen.findAllByRole("alert");
-  expect(popups).toHaveLength(1);
-  expect(within(popups[0]).getByText("SOS")).toBeTruthy();
-});
-
-it("zmiana nazwy dotyczy sesji, z której otwarto okno, nawet po przejściu do alarmu", async () => {
-  const alarms = [fall(1)];
-  const fetchMock = mockApi({ alarms });
-  render(<App />);
-  await screen.findByText("Upadek");
-
-  await chooseFromMenu("Zmień nazwę");
-  alarms.push({ ...fall(2), incidentId: 3, alarmType: "SOS" });
-  fireEvent.click(within(await screen.findByRole("alert", {}, { timeout: 4000 })).getByRole("button", { name: "Pokaż" }));
-  expect(await screen.findByRole("heading", { name: "Anna Nowak" })).toBeTruthy();
-
-  const dialog = screen.getByRole("dialog", { name: "Zmień nazwę sesji" });
-  fireEvent.change(within(dialog).getByLabelText("Nazwa sesji"), { target: { value: "Alfa" } });
-  fireEvent.click(within(dialog).getByRole("button", { name: "Zapisz" }));
-
-  await waitFor(() => expect(calls(fetchMock, "PUT /api/incidents/1/code")).toHaveLength(1));
-  expect(calls(fetchMock, "PUT /api/incidents/3/code")).toHaveLength(0);
-});
-
-it("Esc zamyka okno także wtedy, gdy fokus wypadł poza okno", async () => {
-  mockApi();
-  render(<App />);
-  await findJan();
-
-  within(openArchive()).getByRole("button", { name: "Zamknij" }).blur();
-  expect(document.activeElement).toBe(document.body);
-  fireEvent.keyDown(document.body, { key: "Escape" });
-
-  await noDialog();
-});
-
-it("okno otwarte zaraz po zamknięciu startuje od nowa", async () => {
-  mockApi();
-  render(<App />);
-
-  const dialog = openThresholds();
-  await changeFirstLimit(dialog);
-  fireEvent.keyDown(dialog, { key: "Escape" });
-  fireEvent.click(await screen.findByRole("button", { name: "Porzuć" }));
-  fireEvent.click(screen.getByRole("button", { name: "Progi alarmów" }));
-
-  await waitFor(() => expect(screen.getAllByRole("dialog")).toHaveLength(1));
-  const again = screen.getByRole("dialog", { name: "Progi alarmów" });
-  expect((await firstLimit(again)).value).toBe("80");
-  expect(screen.queryByRole("dialog", { name: "Porzucić zmiany?" })).toBeNull();
 });

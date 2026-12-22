@@ -26,14 +26,9 @@ export type Alarm = {
   triggeredAt: string;
 };
 
-export type AlarmGroup = {
-  key: string;
-  incidentId: number;
+export type AlarmGroup = Alarm & {
   name: string;
-  alarmType: AlarmType;
   ids: number[];
-  latestId: number;
-  triggeredAt: string;
 };
 
 export type Metric = "TEMPERATURE" | "CO2_PPM" | "TVOC_PPB" | "GAS_VOLTAGE";

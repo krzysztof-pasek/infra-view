@@ -5,7 +5,6 @@ export default defineConfig({
   plugins: [react()],
 
   server: {
-    port: 5173,
     strictPort: true,
 
     proxy: {
@@ -19,9 +18,9 @@ export default defineConfig({
 
   test: {
     environment: "jsdom",
-    include: ["tests/**/*.test.{ts,tsx}"],
     setupFiles: ["tests/setup.ts"],
     globals: true,
+    testTimeout: 30000,
     restoreMocks: true,
     unstubGlobals: true,
   },

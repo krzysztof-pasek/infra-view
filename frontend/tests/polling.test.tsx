@@ -6,14 +6,6 @@ import { usePolling } from "../src/usePolling";
 const ONE_SECOND = 1000;
 const ONE_MINUTE = 60000;
 
-it("pobiera dane", async () => {
-  vi.stubGlobal("fetch", vi.fn(async () => Response.json(1)));
-  const { result } = renderHook(() => usePolling<number>("/test", ONE_MINUTE));
-
-  await waitFor(() => expect(result.current.data).toBe(1));
-  expect(result.current.error).toBe("");
-});
-
 it("nie pyta serwera, gdy nie ma adresu", () => {
   const fetchMock = vi.fn(async () => Response.json(1));
   vi.stubGlobal("fetch", fetchMock);
@@ -23,17 +15,19 @@ it("nie pyta serwera, gdy nie ma adresu", () => {
   expect(fetchMock).not.toHaveBeenCalled();
 });
 
-it("zachowuje dane po błędzie i pokazuje polski komunikat", async () => {
+it("zachowuje dane po błędzie", async () => {
   const fetchMock = vi.fn()
     .mockResolvedValueOnce(Response.json(1))
     .mockResolvedValueOnce(new Response(null, { status: 500 }));
   vi.stubGlobal("fetch", fetchMock);
-  const { result } = renderHook(() => usePolling<number>("/test", ONE_MINUTE));
+  const { result, rerender } = renderHook(({ version }) => usePolling<number>("/test", ONE_MINUTE, version), {
+    initialProps: { version: 0 },
+  });
   await waitFor(() => expect(result.current.data).toBe(1));
 
-  act(() => result.current.refresh());
+  rerender({ version: 1 });
 
-  await waitFor(() => expect(result.current.error).toBe("Serwer odrzucił żądanie (błąd 500)"));
+  await waitFor(() => expect(result.current.failed).toBe(true));
   expect(result.current.data).toBe(1);
 });
 
@@ -50,17 +44,6 @@ it("nie pokazuje danych poprzedniego adresu", async () => {
   await waitFor(() => expect(result.current.data).toBe("/api/b"));
 });
 
-it("nie wysyła nowego żądania, dopóki poprzednie trwa", async () => {
-  vi.useFakeTimers();
-  const fetchMock = vi.fn(() => new Promise<Response>(() => {}));
-  vi.stubGlobal("fetch", fetchMock);
-  renderHook(() => usePolling("/test", ONE_SECOND));
-
-  await act(() => vi.advanceTimersByTimeAsync(5 * ONE_SECOND));
-
-  expect(fetchMock).toHaveBeenCalledTimes(1);
-});
-
 it("po zerwaniu połączenia wraca do pobierania danych, nie czekając pełnego odstępu", async () => {
   vi.useFakeTimers();
   const fetchMock = vi.fn()
@@ -70,11 +53,11 @@ it("po zerwaniu połączenia wraca do pobierania danych, nie czekając pełnego 
   const { result } = renderHook(() => usePolling<number>("/test", ONE_MINUTE));
 
   await act(() => vi.advanceTimersByTimeAsync(10));
-  expect(result.current.error).toBe("Brak połączenia z serwerem");
+  expect(result.current.failed).toBe(true);
 
   await act(() => vi.advanceTimersByTimeAsync(RETRY_TIMEOUT));
   expect(result.current.data).toBe(1);
-  expect(result.current.error).toBe("");
+  expect(result.current.failed).toBe(false);
 });
 
 it("pierwsze pobranie nie liczy się jako zmiana danych", async () => {

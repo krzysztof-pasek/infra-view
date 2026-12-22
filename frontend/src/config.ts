@@ -1,7 +1,6 @@
 import type { AlarmType, MotionState, Sensor } from "./types";
 
 export const ONLINE_TIMEOUT = 5000;
-export const GAP_TIMEOUT = 5000;
 export const RETRY_TIMEOUT = 3000;
 export const MAX_REPLAY_SECONDS = 300;
 
@@ -12,11 +11,11 @@ export const sensors: Sensor[] = [
   { key: "gasVoltage", metric: "GAS_VOLTAGE", label: "CO i gazy palne (intensywność)", unit: "V", digits: 2 },
 ];
 
-export const motionStates: Record<MotionState, { label: string; color: string }> = {
-  MOVING: { label: "W ruchu", color: "" },
-  STILL: { label: "Nieruchomo", color: "" },
-  NO_MOTION: { label: "Brak ruchu", color: "red" },
-  FALLEN: { label: "Upadek", color: "red" },
+export const motionStates: Record<MotionState, { label: string; danger: boolean }> = {
+  MOVING: { label: "W ruchu", danger: false },
+  STILL: { label: "Nieruchomo", danger: false },
+  NO_MOTION: { label: "Brak ruchu", danger: true },
+  FALLEN: { label: "Upadek", danger: true },
 };
 
 export const alarmLabels: Record<AlarmType, string> = {
@@ -28,13 +27,3 @@ export const alarmLabels: Record<AlarmType, string> = {
   FALL: "Upadek",
   SOS: "SOS",
 };
-
-export function animationTime() {
-  let time = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--time")) * 1000;
-
-  if (Number.isNaN(time)) {
-    time = 0;
-  }
-
-  return time;
-}
