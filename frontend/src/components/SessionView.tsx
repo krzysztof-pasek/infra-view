@@ -156,7 +156,7 @@ type CameraProps = {
   onPlay: () => void;
 };
 
-export function Camera({ path, message, live, paused, max, delay, label, onSeek, onPause, onPlay }: CameraProps) {
+function Camera({ path, message, live, paused, max, delay, label, onSeek, onPause, onPlay }: CameraProps) {
   const [failedPath, setFailedPath] = useState("");
   const toggleLabel = paused ? "Wznów" : "Wstrzymaj";
 

@@ -52,7 +52,7 @@ export function Charts({ rows, thresholds, until }: Props) {
   ));
 }
 
-export function ChartTooltip({ active, payload, label }: TooltipContentProps) {
+function ChartTooltip({ active, payload, label }: TooltipContentProps) {
   const sensor = sensors.find(item => item.key === payload[0]?.dataKey);
   const value = payload[0]?.value;
 

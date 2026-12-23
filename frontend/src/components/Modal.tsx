@@ -37,6 +37,7 @@ export function Modal({ title, action, small, error, onClose, children }: Props)
       }}
       onClose={event => {
         if (!event.currentTarget.open) {
+          event.currentTarget.showModal();
           onClose();
         }
       }}
