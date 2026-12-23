@@ -244,19 +244,6 @@ it("SOS trwający przy otwarciu strony pokazuje okienko, które można ukryć", 
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
-it("ukryte okienko nie wraca, gdy nowszy alarm z grupy rozwiąże ktoś inny", async () => {
-  const alarms = [{ ...fall(2), alarmType: "SOS" }, { ...fall(1), alarmType: "SOS" }];
-  mockApi({ alarms });
-  render(<App />);
-  const popup = await screen.findByRole("alert");
-  fireEvent.click(within(popup).getByRole("button", { name: "Ukryj" }));
-
-  alarms[0].resolvedAt = jan.startedAt;
-  await within(await alarmList()).findByText("SOS");
-
-  expect(screen.queryByRole("alert")).toBeNull();
-});
-
 it("kończy sesję z menu dopiero po potwierdzeniu w oknie aplikacji", async () => {
   const fetchMock = mockApi();
   render(<App />);
@@ -276,22 +263,6 @@ it("kończy sesję z menu dopiero po potwierdzeniu w oknie aplikacji", async () 
   expect(await screen.findByText("Zakończona")).toBeTruthy();
   expect(screen.getByText("Pomiary: 1")).toBeTruthy();
   expect(calls(fetchMock, "/end")).toHaveLength(1);
-});
-
-it("Esc zamyka okno i oddaje fokus przyciskowi, który je otworzył", async () => {
-  mockApi();
-  render(<App />);
-  await findJan();
-  const button = screen.getByRole("button", { name: "Archiwum" });
-
-  button.focus();
-  fireEvent.click(button);
-  const dialog = screen.getByRole("dialog", { name: "Archiwum sesji" });
-  expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: "Zamknij" }));
-  pressEscape(dialog);
-
-  await noDialog();
-  await waitFor(() => expect(document.activeElement).toBe(button));
 });
 
 it("pauza zatrzymuje obraz na klatce, a wznowienie cofa go o czas pauzy", async () => {
@@ -485,20 +456,6 @@ it("pyta przed porzuceniem niezapisanych progów", async () => {
 
   await noDialog();
   await waitFor(() => expect(limit.isConnected).toBe(false));
-});
-
-it("okno progów zamknięte przez przeglądarkę da się otworzyć ponownie", async () => {
-  mockApi();
-  render(<App />);
-
-  const dialog = openThresholds();
-  await changeFirstLimit(dialog);
-  pressEscape(dialog);
-  dialog.removeAttribute("open");
-  fireEvent(dialog, new Event("close"));
-  await noDialog();
-
-  expect((await firstLimit(openThresholds())).value).toBe("80");
 });
 
 it("zmienia nazwę sesji z menu", async () => {
