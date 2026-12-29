@@ -137,7 +137,7 @@ function menuButtons() {
   const menu = document.getElementById(options.getAttribute("popovertarget") ?? "");
 
   if (menu === null) {
-    throw new Error("Przycisk opcji nie wskazuje menu");
+    throw new Error("Options button does not point to a menu");
   }
 
   return within(menu).getAllByRole("button", { hidden: true });
@@ -187,7 +187,7 @@ beforeEach(() => {
   localStorage.clear();
 });
 
-it("grupuje powtórzone alarmy, otwiera ich sesję i rozwiązuje je jednym kliknięciem", async () => {
+it("groups repeated alarms, opens their session and resolves them with one click", async () => {
   const fetchMock = mockApi();
   render(<App />);
   const list = await alarmList();
@@ -204,7 +204,7 @@ it("grupuje powtórzone alarmy, otwiera ich sesję i rozwiązuje je jednym klikn
   expect(await within(list).findByText("Brak aktywnych alarmów")).toBeTruthy();
 });
 
-it("nowy alarm pojawia się jako popup, który otwiera sesję strażaka", async () => {
+it("shows a new alarm as a popup that opens the firefighter's session", async () => {
   const alarms = [fall(1)];
   mockApi({ alarms });
   render(<App />);
@@ -221,7 +221,7 @@ it("nowy alarm pojawia się jako popup, który otwiera sesję strażaka", async 
   await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
 });
 
-it("okienko rozwiązanego alarmu znika", async () => {
+it("removes the popup of a resolved alarm", async () => {
   const alarms = [{ ...fall(1), alarmType: "SOS" }];
   mockApi({ alarms });
   render(<App />);
@@ -232,7 +232,7 @@ it("okienko rozwiązanego alarmu znika", async () => {
   await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
 });
 
-it("SOS trwający przy otwarciu strony pokazuje okienko, które można ukryć", async () => {
+it("shows a popup for an SOS active on page load and lets the user hide it", async () => {
   mockApi({ alarms: [{ ...fall(2), alarmType: "SOS" }, fall(1)] });
   render(<App />);
 
@@ -243,7 +243,7 @@ it("SOS trwający przy otwarciu strony pokazuje okienko, które można ukryć", 
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
-it("kończy sesję z menu dopiero po potwierdzeniu w oknie aplikacji", async () => {
+it("ends a session from the menu only after confirmation in the app dialog", async () => {
   const fetchMock = mockApi();
   render(<App />);
 
@@ -264,7 +264,7 @@ it("kończy sesję z menu dopiero po potwierdzeniu w oknie aplikacji", async () 
   expect(calls(fetchMock, "/end")).toHaveLength(1);
 });
 
-it("pauza zatrzymuje obraz na klatce, a wznowienie cofa go o czas pauzy", async () => {
+it("pause freezes the camera on a frame and resume rewinds it by the pause time", async () => {
   vi.setSystemTime(START + 60000);
   mockApi();
   render(<App />);
@@ -281,7 +281,7 @@ it("pauza zatrzymuje obraz na klatce, a wznowienie cofa go o czas pauzy", async 
   await waitFor(() => expect(imagePath()).toBe("/api/incidents/1/replay?delaySeconds=12&online=true"));
 });
 
-it("kask, który milczy, po czasie na połączenie dostaje status braku danych", async () => {
+it("a silent helmet gets the no data status after the connection timeout", async () => {
   vi.setSystemTime(START);
   mockApi({ silentHelmet: true });
   render(<App />);
@@ -294,7 +294,7 @@ it("kask, który milczy, po czasie na połączenie dostaje status braku danych",
   expect(screen.getByText("Brak obrazu z kamery")).toBeTruthy();
 });
 
-it("błąd operacji zostaje na ekranie do zamknięcia", async () => {
+it("keeps an operation error on screen until it is closed", async () => {
   mockApi({ rejected: "PUT /api/incidents/1/end" });
   render(<App />);
 
@@ -307,7 +307,7 @@ it("błąd operacji zostaje na ekranie do zamknięcia", async () => {
   await waitFor(() => expect(message.isConnected).toBe(false));
 });
 
-it("błąd wcześniejszej operacji nie pokazuje się w nowo otwartym oknie", async () => {
+it("does not show an earlier operation error in a newly opened dialog", async () => {
   mockApi({ rejected: "PUT /api/incidents/1/end" });
   render(<App />);
 
@@ -320,7 +320,7 @@ it("błąd wcześniejszej operacji nie pokazuje się w nowo otwartym oknie", asy
   expect(screen.queryByText("Operacja nie powiodła się")).toBeNull();
 });
 
-it("archiwum filtruje sesje, odtwarza nagranie zakończonej od początku i pobiera do niego pomiary całej sesji", async () => {
+it("archive filters sessions, plays an ended session from the start and loads its full telemetry", async () => {
   const fetchMock = mockApi();
   vi.setSystemTime(START);
   render(<App />);
@@ -342,7 +342,7 @@ it("archiwum filtruje sesje, odtwarza nagranie zakończonej od początku i pobie
   expect(calls(fetchMock, "GET /api/telemetry/incident/3?from=2026-09-20T10:00:00Z")).toHaveLength(1);
 });
 
-it("archiwum filtruje sesje po dacie i statusie", async () => {
+it("archive filters sessions by date and status", async () => {
   mockApi();
   render(<App />);
   await findJan();
@@ -360,7 +360,7 @@ it("archiwum filtruje sesje po dacie i statusie", async () => {
   expect(filter("Status", "IN_PROGRESS")).toEqual(["Jan Kowalski"]);
 });
 
-it("archiwum czeka na listę sesji, zanim napisze, że nic nie znalazło", () => {
+it("archive waits for the session list before saying nothing was found", () => {
   mockApi();
   render(<App />);
   const archive = openArchive();
@@ -369,7 +369,7 @@ it("archiwum czeka na listę sesji, zanim napisze, że nic nie znalazło", () =>
   expect(within(archive).queryByText("Brak sesji dla wybranych filtrów")).toBeNull();
 });
 
-it("usuwa zakończoną sesję z menu dopiero po potwierdzeniu, a trwającej usunąć się nie da", async () => {
+it("deletes an ended session from the menu only after confirmation and offers no delete for a running one", async () => {
   const fetchMock = mockApi();
   render(<App />);
 
@@ -389,7 +389,7 @@ it("usuwa zakończoną sesję z menu dopiero po potwierdzeniu, a trwającej usun
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
-it("jednym przyciskiem zapisuje wszystkie progi alarmów", async () => {
+it("saves all alarm thresholds with one button", async () => {
   const fetchMock = mockApi();
   render(<App />);
 
@@ -415,7 +415,7 @@ it("jednym przyciskiem zapisuje wszystkie progi alarmów", async () => {
   await waitFor(() => expect(calls(fetchMock, "GET /api/alarm-thresholds")).toHaveLength(2));
 });
 
-it("błąd zapisu progów pokazuje się w otwartym oknie, a okno zostaje", async () => {
+it("shows a threshold save error inside the open dialog and keeps the dialog open", async () => {
   mockApi({ rejected: "PUT /api/alarm-thresholds/" });
   render(<App />);
 
@@ -433,7 +433,7 @@ it("błąd zapisu progów pokazuje się w otwartym oknie, a okno zostaje", async
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
-it("pyta przed porzuceniem niezapisanych progów", async () => {
+it("asks before discarding unsaved thresholds", async () => {
   mockApi();
   render(<App />);
 
@@ -457,7 +457,7 @@ it("pyta przed porzuceniem niezapisanych progów", async () => {
   await waitFor(() => expect(limit.isConnected).toBe(false));
 });
 
-it("zmienia nazwę sesji z menu", async () => {
+it("renames a session from the menu", async () => {
   const fetchMock = mockApi();
   render(<App />);
 
@@ -481,7 +481,7 @@ it("zmienia nazwę sesji z menu", async () => {
   );
 });
 
-it("pozycja Zamknij w menu zamyka widok sesji", async () => {
+it("the menu item Zamknij closes the session view", async () => {
   mockApi();
   render(<App />);
 
@@ -490,7 +490,7 @@ it("pozycja Zamknij w menu zamyka widok sesji", async () => {
   await waitFor(() => expect(screen.queryByRole("heading", { name: "Jan Kowalski" })).toBeNull());
 });
 
-it("gdy serwer nie odpowiada, okno oczekiwania przykrywa resztę i znika samo po jego powrocie", async () => {
+it("when the server does not respond, the waiting dialog covers everything and disappears once the server is back", async () => {
   const options: Options = { unreachable: "GET /api/alarms" };
   mockApi(options);
   render(<App />);
@@ -507,7 +507,7 @@ it("gdy serwer nie odpowiada, okno oczekiwania przykrywa resztę i znika samo po
   expect(archive).toHaveProperty("open", true);
 });
 
-it("przełącza motyw i zapamiętuje wybór", () => {
+it("switches the theme and remembers the choice", () => {
   mockApi();
   render(<App />);
 

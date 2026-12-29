@@ -11,7 +11,7 @@ export async function api(path: string, method = "GET", body: unknown = null) {
   const response = await fetch(`/api${path}`, options);
 
   if (!response.ok) {
-    throw new Error(`Błąd ${response.status}`);
+    throw new Error(`Error ${response.status}`);
   }
 
   return response;
