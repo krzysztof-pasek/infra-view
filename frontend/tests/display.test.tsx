@@ -24,7 +24,7 @@ function popupTitles() {
   return screen.getAllByRole("alert").map(popup => popup.children[0].textContent);
 }
 
-it("łączy alarmy tego samego typu i strażaka", () => {
+it("groups alarms of the same type and firefighter", () => {
   const newest = { ...alarm(4, 1), triggeredAt: "2026-09-21T10:05:00Z" };
   const groups = groupAlarms([newest, alarm(3, 1, "SOS"), alarm(2, 2), alarm(1, 1)], [jan]);
 
@@ -38,19 +38,19 @@ it("łączy alarmy tego samego typu i strażaka", () => {
   expect(groups[2].name).toBe("Sesja 2");
 });
 
-it("alarmy SOS i gazu mają czytelne nazwy", () => {
+it("SOS and gas alarms have readable names", () => {
   const groups = groupAlarms([alarm(2, 1, "HIGH_GAS"), alarm(1, 1, "SOS")], []);
 
   expect(alarmTitle(groups[1])).toBe("SOS");
   expect(alarmTitle(groups[0])).toBe("Wysoki poziom gazów");
 });
 
-it("pokazuje czas w minutach i sekundach", () => {
+it("shows time in minutes and seconds", () => {
   expect(formatClock(150)).toBe("2:30");
   expect(formatClock(5)).toBe("0:05");
 });
 
-it("pokazuje, jak dawno przyszedł ostatni pomiar", () => {
+it("shows how long ago the last reading arrived", () => {
   expect(formatAge(25400)).toBe("25 s");
   expect(formatAge(-3000)).toBe("0 s");
   expect(formatAge(185000)).toBe("3 min");
@@ -72,7 +72,7 @@ it("pokazuje, jak dawno przyszedł ostatni pomiar", () => {
   expect(screen.queryByText(/^Ruch/)).toBeNull();
 });
 
-it("okienka alarmów trzymają kolejność listy, pomijają alarmy sprzed otwarcia strony i znikają razem z alarmem", () => {
+it("alarm popups keep the list order, skip alarms from before page load and disappear with their alarm", () => {
   const view = render(popups([alarm(2, 1, "FALL"), alarm(1, 1, "SOS")]));
   expect(popupTitles()).toEqual(["SOS"]);
 

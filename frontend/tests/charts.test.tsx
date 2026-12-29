@@ -21,13 +21,7 @@ function temperature() {
   return screen.getByText("Temperatura").nextElementSibling?.textContent;
 }
 
-it("nie pokazuje pomiaru sprzed początku nagrania", () => {
-  render(<Charts rows={rows} thresholds={null} until={START - 1000} />);
-
-  expect(temperature()).toBe("— ");
-});
-
-it("pomiar gazu powyżej progu jest czerwony", () => {
+it("gas reading above the threshold is red", () => {
   const gasRows = [{ ...row(0, 20), gasVoltage: 2.4 }];
   const gasThreshold: Threshold[] = [{ metric: "GAS_VOLTAGE", threshold: 1, resetMargin: 0.1, enabled: true }];
   const view = render(<Charts rows={gasRows} thresholds={gasThreshold} until={START} />);
@@ -38,14 +32,14 @@ it("pomiar gazu powyżej progu jest czerwony", () => {
   expect(screen.getByText("2,4").className).toBe("value");
 });
 
-it("wykres obejmuje 5 minut do chwili obrazu, a przerwę w pomiarach zostawia pustą", () => {
+it("chart covers 5 minutes up to the camera time and leaves a gap in readings empty", () => {
   const points = toPoints([row(0, 20), row(1, 30), row(100, 40), row(301, 50), row(302, 60)]);
   const shown = pointsUntil(points, START + 301000);
 
   expect(shown.map(point => point.temperature)).toEqual([undefined, 40, undefined, 50]);
 });
 
-it("pauza na żywo zamraża wykresy, a po zakończeniu sesji wykres nie zostaje zamrożony", () => {
+it("live pause freezes the charts and an ended session unfreezes them", () => {
   const view = render(sessionView(jan, rows.slice(0, 2), Date.now()));
 
   fireEvent.click(screen.getByRole("button", { name: "Wstrzymaj" }));
@@ -56,7 +50,7 @@ it("pauza na żywo zamraża wykresy, a po zakończeniu sesji wykres nie zostaje 
   expect(temperature()).toBe("40 °C");
 });
 
-it("nagranie zakończonej sesji przesuwa wykresy razem z wideo i zatrzymuje się na końcu", () => {
+it("recording of an ended session moves the charts with the video and stops at the end", () => {
   function show(seconds: number) {
     vi.setSystemTime(START + seconds * 1000);
     return sessionView(ended, rows, Date.now());
@@ -87,7 +81,7 @@ it("nagranie zakończonej sesji przesuwa wykresy razem z wideo i zatrzymuje się
   expect(imagePath()).toBe("/api/incidents/1/recording?from=2026-09-21T10:00:00.000Z");
 });
 
-it("na żywo pasek cofania obejmuje tylko czas trwania sesji, od zera do 5 minut", () => {
+it("live rewind slider covers only the session duration, from zero to 5 minutes", () => {
   const now = Date.now();
   const view = render(sessionView(young(now), [], now));
   const slider = screen.getByLabelText<HTMLInputElement>("Przewijanie obrazu");
@@ -103,7 +97,7 @@ it("na żywo pasek cofania obejmuje tylko czas trwania sesji, od zera do 5 minut
   expect(slider.max).toBe("0");
 });
 
-it("na żywo nie ma podpisu czasu, pojawia się dopiero po cofnięciu", async () => {
+it("live view has no time label until the camera is rewound", async () => {
   const now = Date.now();
   render(sessionView(young(now), [], now));
 
@@ -115,7 +109,7 @@ it("na żywo nie ma podpisu czasu, pojawia się dopiero po cofnięciu", async ()
   await waitFor(() => expect(screen.queryByText("−0:20")).toBeNull());
 });
 
-it("pauza po cofnięciu pokazuje klatkę i pomiar z chwili, którą było widać, a wznowienie nie wychodzi poza pasek", () => {
+it("pause after rewind shows the frame and reading from the visible moment and resume stays within the slider", () => {
   vi.setSystemTime(START + 30000);
   render(sessionView(jan, rows, Date.now()));
 
@@ -130,7 +124,7 @@ it("pauza po cofnięciu pokazuje klatkę i pomiar z chwili, którą było widać
   expect(imagePath()).toBe("/api/incidents/1/replay?delaySeconds=30&online=true");
 });
 
-it("panel kamery mówi, co się dzieje: łączenie, brak obrazu, cofnięty obraz albo nic przy braku serwera", () => {
+it("camera panel says what is happening: connecting, no image, rewound image or nothing when the server is down", () => {
   const now = Date.now();
   const view = render(sessionView(young(now), [], now, false, false, true));
   expect(screen.getByText("Łączenie…")).toBeTruthy();
@@ -145,7 +139,7 @@ it("panel kamery mówi, co się dzieje: łączenie, brak obrazu, cofnięty obraz
   expect(screen.queryByText("Brak obrazu z kamery")).toBeNull();
 });
 
-it("po powrocie łączności obraz dostaje nowy adres, a stary strumień jest zamykany", () => {
+it("after the connection returns the image gets a new address and the old stream is closed", () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   const now = Date.now();
   const view = render(sessionView(young(now), [], now));

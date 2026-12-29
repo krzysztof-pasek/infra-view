@@ -5,7 +5,7 @@ import { usePolling } from "../src/usePolling";
 
 const ONE_MINUTE = 60000;
 
-it("zachowuje dane po błędzie", async () => {
+it("keeps data after an error", async () => {
   const fetchMock = vi.fn()
     .mockResolvedValueOnce(Response.json(1))
     .mockResolvedValueOnce(new Response(null, { status: 500 }));
@@ -21,7 +21,7 @@ it("zachowuje dane po błędzie", async () => {
   expect(result.current.data).toBe(1);
 });
 
-it("nie pokazuje danych poprzedniego adresu", async () => {
+it("does not show data of the previous address", async () => {
   vi.stubGlobal("fetch", vi.fn(async (url: string) => Response.json(url)));
   const { result, rerender } = renderHook(({ path }) => usePolling<string>(path, ONE_MINUTE), {
     initialProps: { path: "/a" },
@@ -34,7 +34,7 @@ it("nie pokazuje danych poprzedniego adresu", async () => {
   await waitFor(() => expect(result.current.data).toBe("/api/b"));
 });
 
-it("po zerwaniu połączenia wraca do pobierania danych, nie czekając pełnego odstępu", async () => {
+it("after a lost connection retries without waiting the full interval", async () => {
   vi.useFakeTimers();
   const fetchMock = vi.fn()
     .mockRejectedValueOnce(new TypeError("Failed to fetch"))
