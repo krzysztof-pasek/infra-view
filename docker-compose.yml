@@ -40,7 +40,6 @@ services:
 
   frontend:
     build: ./frontend
-    image: ${FRONTEND_IMAGE:-infra-view-frontend:local}
     container_name: INFRA_VIEW_FRONTEND
     restart: unless-stopped
     ports:
