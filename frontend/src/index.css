@@ -44,9 +44,8 @@ body {
 }
 
 h1 {
-  font-size: 16px;
-  font-weight: 600;
-  letter-spacing: 0.14em;
+  font-size: 17px;
+  font-weight: 700;
 }
 
 h2, summary {
@@ -126,6 +125,7 @@ button[aria-pressed="true"], .primary {
 .icon {
   display: grid;
   place-items: center;
+  flex-shrink: 0;
   width: 34px;
   height: 34px;
   padding: 0;
@@ -203,6 +203,7 @@ input[type="checkbox"] {
   z-index: 1;
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: var(--gap);
   height: 48px;
   margin-bottom: var(--gap);
@@ -224,9 +225,12 @@ input[type="checkbox"] {
   gap: var(--gap);
   flex: 1;
   min-width: 0;
+  padding-left: var(--gap);
+  border-left: 1px solid var(--line);
 }
 
-.session-bar > div {
+.session-name {
+  flex: auto;
   min-width: 0;
 }
 
@@ -635,6 +639,8 @@ tr:last-child td {
     flex-basis: 100%;
     flex-wrap: wrap;
     order: 3;
+    padding-left: 0;
+    border-left: 0;
   }
 
   .session-bar .icon {

@@ -149,8 +149,8 @@ export function App() {
   return (
     <>
       <header className="topbar glass">
-        <h1>INFRA VIEW</h1>
-        {selected !== null ? (
+        <h1>RescueVision</h1>
+        {selected !== null && (
           <SessionBar
             incident={selected}
             latest={latest}
@@ -162,8 +162,6 @@ export function App() {
             onRename={() => openDialog("rename")}
             onClose={() => selectSession(null)}
           />
-        ) : (
-          <div className="session-bar" />
         )}
         <nav className="toolbar">
           <button onClick={() => openDialog("archive")}>Archiwum</button>
