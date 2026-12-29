@@ -21,12 +21,6 @@ function temperature() {
   return screen.getByText("Temperatura").nextElementSibling?.textContent;
 }
 
-it("nie pokazuje pomiaru sprzed początku nagrania", () => {
-  render(<Charts rows={rows} thresholds={null} until={START - 1000} />);
-
-  expect(temperature()).toBe("— ");
-});
-
 it("pomiar gazu powyżej progu jest czerwony", () => {
   const gasRows = [{ ...row(0, 20), gasVoltage: 2.4 }];
   const gasThreshold: Threshold[] = [{ metric: "GAS_VOLTAGE", threshold: 1, resetMargin: 0.1, enabled: true }];

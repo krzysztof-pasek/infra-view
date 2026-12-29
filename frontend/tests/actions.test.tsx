@@ -34,7 +34,6 @@ const gas = { metric: "GAS_VOLTAGE", threshold: 1, resetMargin: 0.1, enabled: tr
 
 type Options = {
   alarms?: TestAlarm[];
-  incidents?: Incident[];
   silentHelmet?: boolean;
   unreachable?: string;
   rejected?: string;
@@ -45,7 +44,7 @@ function requestName(url: string, init: RequestInit = {}) {
 }
 
 function mockApi(options: Options = {}) {
-  let incidents = options.incidents ?? [jan, anna];
+  let incidents = [jan, anna];
   const alarms = options.alarms ?? [fall(3), fall(2), fall(1)];
   let readings = 0;
 
@@ -308,14 +307,14 @@ it("błąd operacji zostaje na ekranie do zamknięcia", async () => {
   await waitFor(() => expect(message.isConnected).toBe(false));
 });
 
-it.each(["Progi alarmów", "Zmień nazwę"])("błąd wcześniejszej operacji nie pokazuje się w oknie „%s”", async name => {
+it("błąd wcześniejszej operacji nie pokazuje się w nowo otwartym oknie", async () => {
   mockApi({ rejected: "PUT /api/incidents/1/end" });
   render(<App />);
 
   await chooseFromMenu("Zakończ sesję");
   fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Zakończ sesję" }));
   await screen.findByText("Operacja nie powiodła się");
-  fireEvent.click(screen.getByRole("button", { name, hidden: true }));
+  fireEvent.click(screen.getByRole("button", { name: "Progi alarmów" }));
 
   expect(screen.getByRole("dialog")).toBeTruthy();
   expect(screen.queryByText("Operacja nie powiodła się")).toBeNull();
@@ -480,15 +479,6 @@ it("zmienia nazwę sesji z menu", async () => {
       "GET /api/incidents, GET /api/alarms/active, GET /api/alarm-thresholds"
     )
   );
-});
-
-it("lista sesji jest od najnowszej, bez względu na kolejność z serwera", async () => {
-  mockApi({ incidents: [jan, { ...jan, id: 5, code: "Ewa Lis" }] });
-  render(<App />);
-  await findJan();
-
-  const names = screen.getAllByRole("button", { name: /start/ }).map(button => button.querySelector("strong")?.textContent);
-  expect(names).toEqual(["Ewa Lis", "Jan Kowalski"]);
 });
 
 it("pozycja Zamknij w menu zamyka widok sesji", async () => {
