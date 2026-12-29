@@ -36,7 +36,7 @@ export function SessionBar({ incident, latest, online, connecting, now, onEnd, o
 
   return (
     <div className="session-bar">
-      <div>
+      <div className="session-name">
         <h2 title={incident.code}>{incident.code}</h2>
         <small>start {formatDate(incident.startedAt)}</small>
       </div>
